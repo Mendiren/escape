@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escape Room w Sieci</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #111827;
+            --primary-color: #1f2937;
+            --secondary-color: #374151;
+            --accent-color-easy: #10b981;
+            --glow-color-easy: rgba(16, 185, 129, 0.5);
+            --accent-color-hard: #f43f5e;
+            --glow-color-hard: rgba(244, 63, 94, 0.4);
+            --text-color: #d1d5db;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #000;
+            color: var(--text-color);
+            overflow: hidden;
+        }
+        .font-mono {
+            font-family: 'Roboto Mono', monospace;
+        }
+        .terminal-glow {
+            box-shadow: 0 0 5px var(--glow-color), 0 0 10px var(--glow-color), 0 0 15px var(--glow-color);
+        }
+        .clickable {
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+        }
+        .clickable:hover {
+            transform: scale(1.05);
+            filter: drop-shadow(0 0 10px var(--glow-color));
+        }
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.7);
+            transition: opacity 0.3s ease;
+        }
+        .modal-content {
+            transition: transform 0.3s ease;
+        }
+        .hidden-modal {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .hidden-modal .modal-content {
+            transform: scale(0.9);
+        }
+        .scanline {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0.02) 50%, rgba(255,255,255,0));
+            background-size: 100% 4px;
+            animation: scan 10s linear infinite;
+            pointer-events: none;
+            z-index: 50;
+        }
+        @keyframes scan {
+            0% { background-position: 0 0; }
+            100% { background-position: 0 -200px; }
+        }
+        .flicker {
+            animation: flicker 2s linear infinite alternate;
+        }
+        @keyframes flicker {
+            0%, 18%, 22%, 25%, 53%, 57%, 100% {
+                text-shadow:
+                    0 0 4px var(--accent-color),
+                    0 0 11px var(--accent-color),
+                    0 0 19px var(--accent-color),
+                    0 0 40px var(--glow-color);
+            }
+            20%, 24%, 55% { text-shadow: none; }
+        }
+        /* Dynamiczne kolory */
+        body.easy-mode { --accent-color: var(--accent-color-easy); --glow-color: var(--glow-color-easy); }
+        body.hard-mode { --accent-color: var(--accent-color-hard); --glow-color: var(--glow-color-hard); }
+        
+        /* Style dla ekranu wyboru trudności */
+        #plexus-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        #difficulty-selection {
+            position: relative;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100%;
+            background-color: rgba(0,0,0,0.6); /* Lekko przyciemnione tło dla czytelności */
+        }
+        .difficulty-btn {
+            border: 2px solid transparent;
+            transition: all 0.3s ease;
+        }
+        .difficulty-btn:hover {
+            transform: scale(1.05) translateY(-5px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        }
+    </style>
+</head>
+<body class="w-full h-screen flex flex-col items-center justify-center p-0 md:p-4">
+    
+    <canvas id="plexus-canvas"></canvas>
+
+    <div id="difficulty-selection">
+        <h1 class="text-5xl font-bold mb-4 text-white" style="text-shadow: 0 0 10px rgba(255,255,255,0.5);">Wybierz Poziom Trudności</h1>
+        <p class="text-gray-400 mb-12">Sprawdź swoje umiejętności w cyberbezpieczeństwie.</p>
+        <div class="flex flex-col md:flex-row gap-8">
+            <button id="easy-mode-btn" class="difficulty-btn text-2xl font-bold py-4 px-10 rounded-lg" style="background: linear-gradient(45deg, #10b981, #34d399); border-color: #6ee7b7; box-shadow: 0 0 20px var(--glow-color-easy);">Łatwy</button>
+            <button id="hard-mode-btn" class="difficulty-btn text-2xl font-bold py-4 px-10 rounded-lg" style="background: linear-gradient(45deg, #f43f5e, #fb7185); border-color: #fda4af; box-shadow: 0 0 20px var(--glow-color-hard);">Trudny</button>
+        </div>
+    </div>
+
+    <div id="game-container" class="w-full h-full max-w-7xl mx-auto bg-primary-color rounded-2xl shadow-2xl flex-col border-2 border-secondary-color relative hidden">
+        <div class="scanline"></div>
+        <header class="w-full bg-secondary-color/50 p-3 flex justify-between items-center rounded-t-xl border-b-2 border-secondary-color">
+            <div>
+                <h1 id="game-title" class="text-xl md:text-2xl font-bold text-accent-color flicker">Escape Room w Sieci</h1>
+                <p class="text-sm text-gray-400">Misja: Przełamanie zabezpieczeń</p>
+            </div>
+            <div class="flex items-center space-x-4 text-center">
+                <div><div class="font-mono text-lg" id="timer">00:00</div><div class="text-xs text-gray-400">Czas</div></div>
+                <div><div class="font-bold text-lg" id="level-display">1 / 5</div><div class="text-xs text-gray-400">Poziom</div></div>
+                <div><button id="hint-button" class="bg-accent-color/80 hover:bg-accent-color text-white font-bold py-2 px-4 rounded-lg transition">Podpowiedź (<span id="hints-left">3</span>)</button></div>
+            </div>
+        </header>
+
+        <main class="flex-grow flex flex-col md:flex-row p-4 gap-4 overflow-hidden">
+            <div id="office-scene" class="w-full md:w-2/3 h-full bg-primary-color rounded-lg p-4 border border-secondary-color relative flex items-center justify-center bg-[url('https://placehold.co/1200x800/1f2937/111827?text=Wirtualne+Biuro')] bg-cover bg-center">
+                <div class="absolute inset-0 bg-black/30"></div>
+                <div class="z-10 grid grid-cols-2 lg:grid-cols-3 gap-8 text-center">
+                    <div id="computer" class="clickable p-6 bg-secondary-color/80 rounded-lg border border-accent-color/50 backdrop-blur-sm"><svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg><p>Komputer</p></div>
+                    <div id="desk" class="clickable p-6 bg-secondary-color/80 rounded-lg border border-accent-color/50 backdrop-blur-sm"><svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg><p>Biurko</p></div>
+                    <div id="server" class="clickable p-6 bg-secondary-color/80 rounded-lg border border-accent-color/50 backdrop-blur-sm"><svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12v6a2 2 0 002 2h10a2 2 0 002-2v-6m-7 4h.01M12 16h.01" /></svg><p>Serwer</p></div>
+                    <div id="wall" class="clickable p-6 bg-secondary-color/80 rounded-lg border border-accent-color/50 backdrop-blur-sm"><svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg><p>Tablica</p></div>
+                    <div id="usb-stick" class="clickable p-6 bg-secondary-color/80 rounded-lg border border-accent-color/50 backdrop-blur-sm hidden"><svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H7a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg><p>Dysk USB</p></div>
+                    <div id="safe" class="clickable p-6 bg-secondary-color/80 rounded-lg border border-accent-color/50 backdrop-blur-sm hidden"><svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" /></svg><p>Sejf</p></div>
+                </div>
+            </div>
+
+            <div id="interaction-panel" class="w-full md:w-1/3 h-full bg-black/50 rounded-lg border-2 border-secondary-color flex flex-col terminal-glow">
+                <div class="bg-secondary-color p-2 rounded-t-lg text-center font-mono text-accent-color">PANEL INTERAKCJI</div>
+                <div id="interaction-content" class="p-4 flex-grow overflow-y-auto"><p class="text-gray-400">Wybierz obiekt do zbadania...</p></div>
+                <div id="interaction-input-area" class="p-2 border-t-2 border-secondary-color"><form id="answer-form" class="flex gap-2"><input type="text" id="answer-input" class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 font-mono focus:outline-none focus:ring-2 focus:ring-accent-color" placeholder="Wpisz polecenie lub odpowiedź..."><button type="submit" class="bg-accent-color hover:bg-accent-color/80 text-white font-bold py-1 px-3 rounded transition">OK</button></form></div>
+            </div>
+        </main>
+    </div>
+
+    <div id="modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop hidden-modal">
+        <div class="modal-content bg-primary-color rounded-lg shadow-xl p-6 border-2 border-accent-color max-w-md w-full text-center">
+            <h2 id="modal-title" class="text-2xl font-bold mb-4"></h2>
+            <p id="modal-text" class="mb-6"></p>
+            <button id="modal-button" class="bg-accent-color hover:bg-accent-color/80 text-white font-bold py-2 px-6 rounded-lg transition">Dalej</button>
+        </div>
+    </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- UI & Scene Elements ---
+        const ui = {
+            timer: document.getElementById('timer'),
+            levelDisplay: document.getElementById('level-display'),
+            hintsLeft: document.getElementById('hints-left'),
+            hintButton: document.getElementById('hint-button'),
+            interactionContent: document.getElementById('interaction-content'),
+            answerForm: document.getElementById('answer-form'),
+            answerInput: document.getElementById('answer-input'),
+            modal: document.getElementById('modal'),
+            modalTitle: document.getElementById('modal-title'),
+            modalText: document.getElementById('modal-text'),
+            modalButton: document.getElementById('modal-button'),
+            difficultyScreen: document.getElementById('difficulty-selection'),
+            gameContainer: document.getElementById('game-container'),
+            gameTitle: document.getElementById('game-title'),
+            easyModeBtn: document.getElementById('easy-mode-btn'),
+            hardModeBtn: document.getElementById('hard-mode-btn'),
+            plexusCanvas: document.getElementById('plexus-canvas'),
+        };
+
+        const scene = {
+            computer: document.getElementById('computer'),
+            desk: document.getElementById('desk'),
+            server: document.getElementById('server'),
+            safe: document.getElementById('safe'),
+            usbStick: document.getElementById('usb-stick'),
+            wall: document.getElementById('wall'),
+        };
+        
+        let modalButton = ui.modalButton;
+
+        // --- Game State & Levels Data ---
+        let state = {
+            currentLevel: 1,
+            startTime: null,
+            timerInterval: null,
+            hintsLeft: 3,
+            isPaused: false,
+            difficulty: null,
+            levels: [],
+            serverLocked: true,
+        };
+
+        const easyLevels = [
+            { // Level 1: Caesar Cipher - CORRECTED
+                name: "Szyfr Cezara",
+                setup: () => {
+                    showModal("Poziom 1: Szyfr Cezara", "Zadanie: uzyskać dostęp do komputera. Hasło jest zaszyfrowane. Musisz znaleźć szyfrogram oraz klucz do jego złamania.");
+                    scene.safe.classList.add('hidden');
+                    scene.usbStick.classList.add('hidden');
+                    scene.wall.classList.remove('hidden');
+                    state.serverLocked = true;
+                },
+                interactions: {
+                    computer: { title: "Ekran Logowania", content: `<p class="text-gray-400">System zablokowany. Wprowadź kod dostępu.</p>` },
+                    desk: { title: "Notatka na biurku", content: `<p class="text-gray-400">Na biurku leży karteczka:</p><div class="mt-4 p-3 bg-black/50 rounded"><p class="font-mono text-lg text-yellow-300">"kdvor vhcdp"</p></div>`},
+                    wall: { title: "Tablica ogłoszeń", content: `<p class="text-gray-400">Na tablicy jest notatka:</p><div class="mt-2 p-2 bg-black/50 rounded"><p class="font-mono text-sm">Hasło do serwera: <span class="text-yellow-300">admin123</span></p></div>` },
+                    server: { title: "Serwer", content: () => state.serverLocked ? `<p class="text-red-500">Dostęp zablokowany. Wpisz 'login [hasło]'.</p>` : `<p class="text-green-400">Dostęp przyznany. Użyj 'cat [plik]', by czytać pliki (np. config.txt).</p>` }
+                },
+                hint: "Hasło do komputera jest na biurku. Klucz (przesunięcie) jest w pliku 'config.txt' na serwerze. Hasło do serwera jest na tablicy.",
+                checkAnswer: (answer) => answer.toLowerCase() === "haslo sezam"
+            },
+            { // Level 2: Hashing - CORRECTED
+                name: "Hashowanie haseł",
+                setup: () => {
+                    showModal("Poziom 2: Hashowanie haseł", "Otwórz sejf. Na komputerze jest hash. Lista potencjalnych haseł jest rozproszona po biurze.");
+                    scene.safe.classList.remove('hidden');
+                    state.serverLocked = false;
+                },
+                interactions: {
+                    computer: { title: "Analiza Hashy", content: `<p class="text-gray-400">Plik <span class="font-mono">hashes.txt</span>:</p><div class="font-mono text-sm bg-black/50 p-2 rounded"><p>Hash do sejfu (SHA-256):</p><p class="text-yellow-400 break-all">2b4b16db2ca23d740bb03c1735bfa3c4a4a45950445293b7c37effeec9bee62e</p></div><p class="text-gray-400 mt-4">Użyj: <span class="font-mono text-accent-color">hash [hasło]</span></p>` },
+                    desk: { title: "Notatki na biurku", content: `<p class="text-gray-400">Notatka:</p><div class="mt-2 p-2 bg-black/50 rounded"><p class="font-mono text-sm">Możliwe hasło: <span class="text-yellow-300">Password</span></p></div>` },
+                    safe: { title: "Sejf cyfrowy", content: `<p class="text-gray-400">Sejf czeka na hasło.</p>` },
+                    server: { title: "Serwer - Plik notes.txt", content: `<p class="text-gray-400">W pliku <span class="font-mono">notes.txt</span>:</p><div class="font-mono text-sm bg-black/50 p-2 rounded"><p>Testowałem hasła: Admin1, <span class="text-yellow-300">CyberBezpieczenstwo123</span></p></div>` },
+                    wall: { title: "Pusta tablica", content: `<p class="text-gray-400">Tablica jest pusta.</p>` }
+                },
+                hint: "Hash jest na komputerze. Zbierz hasła z biurka i serwera. Testuj je poleceniem 'hash'.",
+                checkAnswer: (answer) => answer === "CyberBezpieczenstwo123"
+            },
+            { // Level 3: Log Analysis - SLIGHTLY HARDER
+                name: "Analiza logów",
+                setup: () => {
+                    showModal("Poziom 3: Analiza logów", "Wykryto próbę włamania. Porównaj logi z komputera i serwera, by znaleźć IP intruza. Jest kilku podejrzanych.");
+                    scene.safe.classList.add('hidden');
+                    scene.wall.classList.add('hidden');
+                },
+                interactions: {
+                    computer: { title: "Polityka sieciowa", content: `<p class="text-gray-400">Plik <span class="font-mono">network_policy.txt</span>:</p><div class="font-mono text-sm bg-black/50 p-2 rounded"><p>Dozwolona podsieć: 192.168.1.0/24</p><p>Zaufany partner: 88.12.34.56</p></div>` },
+                    desk: { title: "Notatka na biurku", content: `<p class="text-gray-400">Notatka admina: "Intruz był wyjątkowo natrętny, próbował kilka razy."</p>` },
+                    server: { title: "Serwer - Logi Systemowe", content: `<p class="text-gray-400">Plik <span class="font-mono">auth.log</span>:</p><div class="font-mono text-xs bg-black/50 p-2 rounded h-48 overflow-y-scroll"><p><span class="text-green-400">SUCCESS</span> 192.168.1.15</p><p><span class="text-red-500">FAILED</span> 10.20.30.40</p><p><span class="text-red-500">FAILED</span> 99.88.77.66</p><p><span class="text-green-400">SUCCESS</span> 88.12.34.56</p><p><span class="text-red-500">FAILED</span> 10.20.30.40</p></div>` }
+                },
+                hint: "Dozwolone adresy są na komputerze. Logi są na serwerze. Notatka na biurku sugeruje, że właściwy intruz próbował się zalogować więcej niż raz.",
+                checkAnswer: (answer) => answer === "10.20.30.40"
+            },
+            { // Level 4: File Permissions - REWORKED
+                name: "Kontrola uprawnień",
+                setup: () => {
+                    showModal("Poziom 4: Kontrola uprawnień", "Znajdź skrypt, który stwarza zagrożenie. Nie chodzi o oczywiste uprawnienia, a o kontekst jego użycia.");
+                    scene.wall.classList.add('hidden');
+                },
+                interactions: {
+                    computer: { title: "Terminal", content: `<p class="text-gray-400">Terminal gotowy.</p>` },
+                    desk: { title: "Notatka na biurku", content: `<p class="text-gray-400">Notatka admina: "Sprawdziłem uprawnienia do <span class="font-mono">network_monitor.pl</span>, wyglądają OK. Ale martwi mnie ten nowy <span class="font-mono text-yellow-300">skrypt do backupu</span>, jest uruchamiany przez crona jako root."</p>` },
+                    server: { title: "Serwer - System plików", content: `<p class="text-gray-400">Wynik <span class="font-mono">ls -l /usr/scripts/</span>:</p><div class="font-mono text-xs bg-black/50 p-2 rounded"><p>-rwxr-x--- 1 root   admin  1024 backup_runner</p><p>-rw-r--r-- 1 root   root   8192 log_archive.tar.gz</p><p>-rwxr-xr-x 1 root   root   2048 network_monitor.pl</p><p class="text-red-500">-rwxrwxr-x 1 root   user   3072 backup_script.sh</p><p>-rw------- 1 user   user   128  todo.txt</p></div><p class="text-gray-400 mt-4">Wpisz nazwę niebezpiecznego skryptu.</p>` }
+                },
+                hint: "Sprawdź uprawnienia skryptów na serwerze. Notatka na biurku wskaże Ci, na który skrypt zwrócić uwagę. Niebezpieczeństwo polega na tym, że skrypt jest zapisywalny dla grupy 'user', a uruchamiany jako 'root'.",
+                checkAnswer: (answer) => answer.toLowerCase() === "backup_script.sh"
+            },
+            { // Level 5: MITM - CORRECTED
+                name: "Atak Man-in-the-Middle",
+                setup: () => {
+                    showModal("Poziom 5: Atak MITM", "Przeanalizuj zrzut sesji na serwerze. Hasło jest ukryte za pomocą prostego kodowania. Użyj terminala, aby je odkodować.");
+                    scene.wall.classList.add('hidden');
+                },
+                interactions: {
+                    computer: { title: "Analiza Sieci", content: `<p class="text-gray-400">Załadowano zrzut sesji z serwera. Wprowadź polecenie <span class="font-mono text-accent-color">decode_base64 [ciąg_znaków]</span>.</p>` },
+                    desk: { title: "Puste biurko", content: `<p class="text-gray-400">Biurko jest puste.</p>` },
+                    server: { title: "Serwer - Zrzut sesji", content: `<p class="text-gray-400">Plik <span class="font-mono">session.pcap</span>:</p><div class="font-mono text-xs bg-black/50 p-2 rounded h-48 overflow-y-scroll"><p>...[zaszyfrowane dane]...</p><p class="text-yellow-400">--- NIEBEZPIECZNA TRANSMISJA ---</p><p>user=admin&password=<span class="text-red-500 font-bold">VWNpZWN6a2FaU2llY2kyMDI0IQ==</span></p><p>...[zaszyfrowane dane]...</p></div>` }
+                },
+                hint: "Ciąg znaków przy 'password' wygląda na zakodowany w Base64. Użyj polecenia 'decode_base64' w terminalu, aby poznać jego prawdziwą wartość.",
+                checkAnswer: (answer) => answer === "UcieczkaZSieci2024!"
+            }
+        ];
+        
+        const hardLevels = [
+            { // Level 1: Steganography & Metadata - CORRECTED
+                name: "Steganografia i metadane",
+                setup: () => {
+                    showModal("Poziom 1: Ukryta wiadomość", "System jest zablokowany. Hasło zostało ukryte przy użyciu podstawowych technik maskowania danych. Znajdź je, aby uzyskać dostęp.");
+                    scene.safe.classList.add('hidden');
+                    scene.usbStick.classList.add('hidden');
+                    scene.wall.classList.add('hidden');
+                },
+                interactions: {
+                    computer: { title: "Ekran Logowania", content: `<p class="text-gray-400">System zablokowany. Wprowadź hasło.</p><p class="text-gray-500 mt-4">Na pulpicie: <span class="font-mono text-yellow-300">logo_firmy.png</span></p><p class="text-gray-500">Użyj polecenia <span class="font-mono text-accent-color">exif</span>.</p>` },
+                    desk: { title: "Biurko", content: `<p class="text-gray-400">Notatka: "Wszystko jest w obrazie. Czasem trzeba spojrzeć głębiej."</p>` },
+                    server: { title: "Serwer", content: `<p class="text-red-500">Brak dostępu. Systemy offline.</p>` }
+                },
+                hint: "Wiadomość jest ukryta w obrazie. Sprawdź jego metadane (EXIF). Klucz do szyfru też tam jest. Hasło to odszyfrowany tekst.",
+                checkAnswer: (answer) => answer.toLowerCase() === "ukrytyprzekaz"
+            },
+            { // Level 2: Salted Hashes - CORRECTED
+                name: "Hashowanie z solą",
+                setup: () => {
+                    showModal("Poziom 2: Złamany sejf", "Sejf chroniony jest 'posolonym' hasłem. Musisz odtworzyć ten proces.");
+                    scene.safe.classList.remove('hidden');
+                },
+                interactions: {
+                    computer: { title: "Komputer - Notatka admina", content: `<p class="text-gray-400">Plik <span class="font-mono">sejf.txt</span>:</p><div class="font-mono text-sm bg-black/50 p-2 rounded"><p>Hash (SHA-256):</p><p class="text-yellow-400 break-all">be849e1929c46246797b184604ac6723a6d67cb83eed37931472274a5e57fc6e</p><p class="mt-2 text-gray-500">PS. Użyłem soli z konfiguracji serwera.</p></div>` },
+                    desk: { title: "Biurko - Wyciek danych", content: `<p class="text-gray-400">Wydruk "Fragment wycieku haseł":</p><div class="font-mono text-sm bg-black/50 p-2 rounded"><p><span class="text-yellow-300">alpha</span>, <span class="text-yellow-300">bravo</span>, <span class="text-yellow-300">charlie</span>, <span class="text-yellow-300">delta</span>, <span class="text-yellow-300">echo</span></p></div>` },
+                    safe: { title: "Sejf cyfrowy", content: `<p class="text-gray-400">Sejf czeka na hasło.</p>` },
+                    server: { title: "Serwer - Konfiguracja", content: `<p class="text-gray-400">W <span class="font-mono">app.config</span>:</p><div class="font-mono text-sm bg-black/50 p-2 rounded"><p>SECRET_KEY = "<span class="text-yellow-300">42$!</span>"</p></div><p class="text-gray-400 mt-2">Użyj polecenia <span class="font-mono text-accent-color">hash</span>.</p>` }
+                },
+                hint: "Połącz hasło z solą i zahashuj. Sól jest na serwerze. Hasła są na biurku. Testuj, aż hash będzie zgodny.",
+                checkAnswer: (answer) => answer.toLowerCase() === "delta"
+            },
+            { // Level 3: Correlated Log Analysis - REWORKED (EXPERT)
+                name: "Korelacja logów",
+                setup: () => {
+                    showModal("Poziom 3: Duch w maszynie", "Wykryto anomalię, ale logi są niejednoznaczne i pochodzą z systemów w różnych strefach czasowych. Musisz skorelować zdarzenia i odkryć wieloetapowy atak.");
+                    scene.safe.classList.add('hidden');
+                },
+                interactions: {
+                    computer: { title: "Firewall - logi", content: `<p class="text-gray-400">Logi z <span class="font-mono">firewall.log</span> (czas UTC):</p><div class="font-mono text-xs bg-black/50 p-2 rounded h-48 overflow-y-scroll"><p>14:28:15 | 198.51.100.12 | CONN_OPEN</p><p>14:30:01 | 88.12.34.56 | VPN_CONNECT_SUCCESS</p><p>14:30:08 | 88.12.34.56 | VPN_DISCONNECT</p><p>14:30:15 | 203.0.113.75 | CONN_OPEN_FAILED</p><p>14:31:02 | 198.51.100.12 | CONN_CLOSE</p></div><p class="text-gray-400 mt-2">Użyj polecenia <span class="font-mono text-accent-color">grep</span>, aby filtrować logi na serwerze.</p>` },
+                    desk: { title: "Puste biurko", content: `<p class="text-gray-400">Biurko jest puste.</p>` },
+                    server: { title: "Serwer", content: `<p class="text-gray-400">System serwera. Czas lokalny: CEST (UTC+2). Dostępne logi: <span class="font-mono">access.log</span>.</p>` }
+                },
+                hint: "Firewall loguje w UTC, serwer w CEST (UTC+2). Znajdź adres IP, który połączył się przez VPN. Sprawdź, co robił na serwerze (pamiętaj o różnicy czasu!). Intruz mógł zostawić coś po sobie, co zostało uruchomione później z innego adresu IP.",
+                checkAnswer: (answer) => answer === "203.0.113.75"
+            },
+            { // Level 4: SUID Exploit - CORRECTED
+                name: "Eskalacja uprawnień (SUID)",
+                setup: () => {
+                    showModal("Poziom 4: Podniesione uprawnienia", "W systemie jest program z wyższymi uprawnieniami. Znajdź go i wykorzystaj, aby odczytać chroniony plik.");
+                },
+                interactions: {
+                    computer: { title: "Terminal", content: `<p class="text-gray-400">Terminal gotowy.</p>` },
+                    desk: { title: "Biurko", content: `<p class="text-gray-400">Notatka: "Program 'sys_util' miał być bezpieczny, ale chyba ma problem z walidacją ścieżek. Sprawdź /usr/local/bin".</p>` },
+                    server: { title: "Serwer - System plików", content: `<p class="text-gray-400">Badanie <span class="font-mono">/usr/local/bin</span>:</p><div class="font-mono text-xs bg-black/50 p-2 rounded"><p>-rwxr-xr-x 1 user user 1024 cat</p><p class="text-red-500">-rwsr-xr-x 1 root root 2048 sys_util</p></div><p class="text-gray-400 mt-2">Plik <span class="font-mono">/root/klucz.txt</span> jest chroniony. Użyj polecenia <span class="font-mono text-accent-color">run sys_util</span>.</p>` }
+                },
+                hint: "Na serwerze jest plik 'sys_util' z bitem SUID ('s'). Uruchamia się z uprawnieniami roota. Notatka sugeruje, że można mu podać ścieżkę do dowolnego pliku. Użyj go do odczytania /root/klucz.txt.",
+                checkAnswer: (answer) => answer === "KluczRoota_4#8!"
+            },
+            { // Level 5: TLS Decryption
+                name: "Dekodowanie TLS",
+                setup: () => {
+                    showModal("Poziom 5: Złamane zaufanie", "Ruch jest zaszyfrowany, ale jedna z usług nie weryfikuje certyfikatów. Znajdź log, zdobądź klucz prywatny i zdekoduj sesję.");
+                    scene.usbStick.classList.remove('hidden');
+                },
+                interactions: {
+                    computer: { title: "Komputer - Polityka bezpieczeństwa", content: `<p class="text-gray-400">W <span class="font-mono">policy.pdf</span>: "Wszystkie usługi MUSZĄ używać certificate pinning."</p><p class="text-gray-500 mt-2">Załadowano zrzut sesji <span class="font-mono text-yellow-300">session.pcap</span> z serwera.</p>` },
+                    desk: { title: "Biurko", content: `<p class="text-gray-400">Biurko puste. Obok leży dysk USB.</p>` },
+                    usbStick: { title: "Dysk USB", content: `<p class="text-gray-400">Na dysku jest plik: <span class="font-mono text-yellow-300">rogue_key.pem</span>.</p>` },
+                    server: { title: "Serwer - Logi aplikacji", content: `<p class="text-gray-400">Logi z <span class="font-mono">app.log</span>:</p><div class="font-mono text-xs bg-black/50 p-2 rounded"><p class="text-red-500">WARN: CERT_PINNING_FAILURE for service 'auth-service'.</p></div><p class="text-gray-400 mt-2">Użyj polecenia <span class="font-mono text-accent-color">decrypt</span>.</p>` }
+                },
+                hint: "Log na serwerze pokazuje, że usługa 'auth-service' ignoruje 'certificate pinning'. Klucz prywatny jest na USB. Użyj polecenia 'decrypt', aby odszyfrować ruch. Pamiętaj, że zrzut sesji, który analizujesz, to plik session.pcap.",
+                checkAnswer: (answer) => answer === "OstateczneHaslo123"
+            }
+        ];
+
+        // --- Core Functions ---
+        function showModal(title, text, buttonText = "Rozumiem", onButtonClick = null) {
+            state.isPaused = true;
+            ui.modalTitle.textContent = title;
+            ui.modalText.innerHTML = text;
+            ui.modal.classList.remove('hidden-modal');
+            const oldButton = modalButton;
+            const newButton = oldButton.cloneNode(true);
+            newButton.textContent = buttonText;
+            oldButton.parentNode.replaceChild(newButton, oldButton);
+            modalButton = newButton;
+            modalButton.addEventListener('click', () => {
+                ui.modal.classList.add('hidden-modal');
+                state.isPaused = false;
+                if (onButtonClick) onButtonClick();
+            }, { once: true });
+        }
+
+        function updateTimer() {
+            if (state.isPaused) return;
+            const diff = Math.floor((new Date() - state.startTime) / 1000);
+            const minutes = String(Math.floor(diff / 60)).padStart(2, '0');
+            const seconds = String(diff % 60).padStart(2, '0');
+            ui.timer.textContent = `${minutes}:${seconds}`;
+        }
+
+        function caesarCipher(str, amount) {
+            if (amount < 0) return caesarCipher(str, amount + 26);
+            let output = '';
+            for (let i = 0; i < str.length; i++) {
+                let c = str[i];
+                if (c.match(/[a-z]/i)) {
+                    let code = str.charCodeAt(i);
+                    if (code >= 65 && code <= 90) c = String.fromCharCode(((code - 65 + amount) % 26) + 65);
+                    else if (code >= 97 && code <= 122) c = String.fromCharCode(((code - 97 + amount) % 26) + 97);
+                }
+                output += c;
+            }
+            return output;
+        }
+
+        async function sha256(message) {
+            const msgBuffer = new TextEncoder().encode(message);
+            const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+        
+        function handleTerminalCommand(command) {
+            const args = command.split(' ');
+            const cmd = args[0].toLowerCase();
+            let output = `<p class="text-gray-500">> ${command}</p>`;
+            let processed = false;
+
+            // Easy mode commands
+            if (state.difficulty === 'easy') {
+                if (cmd === 'login' && args[1] === 'admin123') {
+                    state.serverLocked = false;
+                    output += `<p class="text-green-400">Logowanie do serwera udane.</p>`;
+                    displayInteraction('server');
+                    processed = true;
+                }
+                if (cmd === 'cat' && args[1] === 'config.txt' && !state.serverLocked) {
+                    output += `<div class="font-mono text-sm bg-black/50 p-2 rounded">Standardowe przesunięcie szyfrujące: 3</div>`;
+                    processed = true;
+                }
+                if (cmd === 'hash' && args.length === 2) {
+                     sha256(args[1]).then(hash => {
+                        ui.interactionContent.innerHTML += `<p class="text-gray-500">> ${command}</p><p class="text-green-400 break-all">${hash}</p>`;
+                        ui.interactionContent.scrollTop = ui.interactionContent.scrollHeight;
+                    });
+                    return;
+                }
+                if (cmd === 'decode_base64' && args.length === 2) {
+                    try {
+                        const decoded = atob(args[1]);
+                        output += `<p class="text-green-400">${decoded}</p>`;
+                    } catch (e) {
+                        output += `<p class="text-red-500">Błąd: Nieprawidłowy ciąg Base64.</p>`;
+                    }
+                    processed = true;
+                }
+            }
+
+            // Hard mode commands
+            if (state.difficulty === 'hard') {
+                 if (cmd === 'exif' && args[1] === 'logo_firmy.png') {
+                    output += `<div class="font-mono text-sm bg-black/50 p-2 rounded"><p>Comment: aHhlbGdsY2VtcnhubQ==</p><p>Copyright: 13</p></div>`;
+                    processed = true;
+                }
+                if (cmd === 'hash' && args.length === 3) {
+                    sha256(args[2] + args[1]).then(hash => { // password + salt
+                        ui.interactionContent.innerHTML += `<p class="text-gray-500">> ${command}</p><p class="text-green-400 break-all">${hash}</p>`;
+                        ui.interactionContent.scrollTop = ui.interactionContent.scrollHeight;
+                    });
+                    return; 
+                }
+                if (cmd === 'run' && args[1] === 'sys_util' && args[2] === '/root/klucz.txt') {
+                     output += `<p class="text-green-400">KluczRoota_4#8!</p>`;
+                     processed = true;
+                }
+                if (cmd === 'decrypt' && args[1] === 'tls' && args[2] === 'session.pcap' && args[3] === 'with' && args[4] === 'rogue_key.pem') {
+                    output += `<p class="text-green-400">...dekodowanie strumienia TLS...</p><p class="text-yellow-400 mt-2">Zdekodowano: { "user": "admin", "password": "OstateczneHaslo123" }</p>`;
+                    processed = true;
+                }
+                if (cmd === 'grep' && args.length === 3 && args[2] === 'access.log') {
+                    const pattern = args[1];
+                    const log = `16:30:02 | 88.12.34.56 | READ /data/public
+                                 16:30:05 | 88.12.34.56 | WRITE /tmp/exploit.sh
+                                 16:30:15 | 203.0.113.75 | EXEC /tmp/exploit.sh
+                                 16:31:45 | 192.168.1.20 | READ /etc/motd`;
+                    const results = log.split('\n').filter(line => line.includes(pattern)).join('\n');
+                    output += `<div class="font-mono text-xs bg-black/50 p-2 rounded">${results || "Brak wyników."}</div>`;
+                    processed = true;
+                }
+            }
+
+            if (!processed) {
+                output += `<p class="text-red-500">Nieznane polecenie lub nieprawidłowe argumenty.</p>`;
+            }
+            
+            ui.interactionContent.innerHTML += output;
+            ui.interactionContent.scrollTop = ui.interactionContent.scrollHeight;
+        }
+
+        function loadLevel(levelNumber) {
+            state.currentLevel = levelNumber;
+            const levelData = state.levels[levelNumber - 1];
+            ui.levelDisplay.textContent = `${levelNumber} / ${state.levels.length}`;
+            ui.interactionContent.innerHTML = `<p class="text-gray-400">Wybierz obiekt do zbadania...</p>`;
+            ui.answerInput.value = '';
+            levelData.setup();
+        }
+
+        function advanceToNextLevel() {
+            if (state.currentLevel < state.levels.length) {
+                loadLevel(state.currentLevel + 1);
+            } else {
+                clearInterval(state.timerInterval);
+                const finalTime = ui.timer.textContent;
+                const title = state.difficulty === 'easy' ? "MISJA ZAKOŃCZONA" : "SYSTEM ZŁAMANY";
+                showModal(title, `Gratulacje! Ukończyłeś wyzwanie. Twój czas: <span class="font-bold text-accent-color">${finalTime}</span>.`, "Zagraj ponownie", () => window.location.reload());
+            }
+        }
+        
+        function displayInteraction(elementId) {
+            const levelInteractions = state.levels[state.currentLevel - 1].interactions;
+            const interaction = levelInteractions[elementId];
+            if (interaction) {
+                const content = typeof interaction.content === 'function' ? interaction.content() : interaction.content;
+                ui.interactionContent.innerHTML = `<h3 class="text-lg font-bold text-accent-color mb-2 border-b border-secondary-color pb-1">${interaction.title}</h3><div>${content}</div>`;
+            }
+        }
+
+        function startGame(difficulty) {
+            state.difficulty = difficulty;
+            state.levels = difficulty === 'easy' ? easyLevels : hardLevels;
+            document.body.classList.add(`${difficulty}-mode`);
+            ui.gameTitle.textContent = difficulty === 'easy' ? 'Escape Room w Sieci' : 'Escape Room: Wersja Ekspercka';
+            
+            ui.difficultyScreen.style.display = 'none'; 
+            if(plexusAnimationId) cancelAnimationFrame(plexusAnimationId);
+            ui.plexusCanvas.style.display = 'none';
+            document.body.style.backgroundColor = 'var(--bg-color)';
+
+            ui.gameContainer.classList.remove('hidden');
+            ui.gameContainer.classList.add('flex');
+
+            state.startTime = new Date();
+            state.timerInterval = setInterval(updateTimer, 1000);
+            loadLevel(1);
+        }
+
+        // --- Plexus Animation ---
+        const canvas = ui.plexusCanvas;
+        const ctx = canvas.getContext('2d');
+        let plexusAnimationId;
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let particles = [];
+        const numParticles = Math.floor(canvas.width / 25);
+
+        class Particle {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.vx = (Math.random() - 0.5) * 0.5;
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.radius = Math.random() * 1.5 + 1;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                if (this.x < 0 || this.x > canvas.width) this.vx *= -1;
+                if (this.y < 0 || this.y > canvas.height) this.vy *= -1;
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function initPlexus() {
+            particles = [];
+            for (let i = 0; i < numParticles; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function connectParticles() {
+            let opacityValue = 1;
+            for (let a = 0; a < particles.length; a++) {
+                for (let b = a; b < particles.length; b++) {
+                    let distance = Math.sqrt(
+                        Math.pow(particles[a].x - particles[b].x, 2) +
+                        Math.pow(particles[a].y - particles[b].y, 2)
+                    );
+                    if (distance < 120) {
+                        opacityValue = 1 - (distance / 120);
+                        ctx.strokeStyle = `rgba(110, 110, 110, ${opacityValue})`;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(particles[a].x, particles[a].y);
+                        ctx.lineTo(particles[b].x, particles[b].y);
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        function animatePlexus() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(110, 110, 110, 0.8)';
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+            connectParticles();
+            plexusAnimationId = requestAnimationFrame(animatePlexus);
+        }
+        
+        initPlexus();
+        animatePlexus();
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            initPlexus();
+        });
+
+        // --- Event Listeners ---
+        ui.answerForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const userAnswer = ui.answerInput.value.trim();
+            if (!userAnswer) return;
+
+            const terminalCommands = ['exif', 'hash', 'run', 'decrypt', 'login', 'cat', 'decode_base64', 'grep'];
+            if (terminalCommands.includes(userAnswer.split(' ')[0].toLowerCase())) {
+                handleTerminalCommand(userAnswer);
+            } else {
+                if (state.levels[state.currentLevel - 1].checkAnswer(userAnswer)) {
+                    advanceToNextLevel();
+                } else {
+                    showModal("Błąd", "Nieprawidłowa odpowiedź lub polecenie. Spróbuj ponownie.");
+                }
+            }
+            ui.answerInput.value = '';
+        });
+
+        ui.hintButton.addEventListener('click', () => {
+            if (state.hintsLeft > 0 && !state.isPaused) {
+                showModal("Podpowiedź", state.levels[state.currentLevel - 1].hint);
+                state.hintsLeft--;
+                ui.hintsLeft.textContent = state.hintsLeft;
+                if (state.hintsLeft === 0) {
+                    ui.hintButton.disabled = true;
+                    ui.hintButton.classList.add('opacity-50');
+                }
+            }
+        });
+
+        Object.keys(scene).forEach(key => {
+            if (scene[key]) scene[key].addEventListener('click', () => displayInteraction(key));
+        });
+
+        ui.easyModeBtn.addEventListener('click', () => startGame('easy'));
+        ui.hardModeBtn.addEventListener('click', () => startGame('hard'));
+    });
+    </script>
+</body>
+</html>
